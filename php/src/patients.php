@@ -31,6 +31,11 @@ trait PatientApi {
             $name=$input['name']??null;$data=$input['data']??null;
             if(!is_string($name)||trim($name)===''||strlen($name)>150||!is_array($data))fail('Paciente inválido.');
             $this->validateRecords($data,$current['data']);
+            $birth=$data['patientInfo']['dob']??'';
+            if($birth!==''){
+                $date=is_string($birth)?DateTimeImmutable::createFromFormat('!Y-m-d',$birth):false;
+                if(!$date||$date->format('Y-m-d')!==$birth||$birth>(new DateTimeImmutable('now',new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d'))fail('Data de nascimento inválida.');
+            }
             $appointments=[];
             foreach($data['appointments'] as $visit){
                 if(($visit['status']??'')!=='Agendado')continue;

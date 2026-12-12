@@ -8,3 +8,7 @@ body {
 .bottom {
   bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 }
+.patient-edit-row{display:flex;align-items:flex-start;gap:12px}
+.patient-edit-row>.notice-open{flex:1;min-width:0}
+.patient-edit-button{display:flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;min-height:40px;padding:10px;border:0;border-radius:10px;background:#def3ed;color:#087b67}
+.patient-edit-button:focus-visible{outline:3px solid #087b67;outline-offset:2px}

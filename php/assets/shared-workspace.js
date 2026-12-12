@@ -107,3 +107,115 @@ function editSharedPatient(){
   document.body.append(dialog);
   dialog.showModal();
 }
+// Use the same registration fields for both the creator and linked relatives.
+function addPatientEditButtons(){
+  if(page!=='patients')return;
+  const main=document.querySelector('#root main');
+  if(!main)return;
+  for(const entry of main.querySelectorAll('[data-edit-local-patient],[data-edit-linked-patient]')){
+    const linked=entry.dataset.editLinkedPatient;
+    const local=entry.dataset.editLocalPatient;
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='patient-edit-button';
+    button.setAttribute('aria-label','Editar paciente');
+    button.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></svg>';
+    button.addEventListener('click',event=>{
+      event.stopPropagation();
+      openPatientRegistrationEditor(local,linked,button);
+    });
+    if(linked){
+      const row=document.createElement('div');
+      row.className='patient-edit-row';
+      entry.before(row);
+      row.append(entry,button);
+    }else{
+      const selection=entry.querySelector('.notice-open');
+      const row=document.createElement('div');
+      row.className='patient-edit-row';
+      selection.before(row);
+      row.append(selection,button);
+    }
+  }
+}
+const renderBeforePatientEditing=render;
+render=function(){renderBeforePatientEditing();addPatientEditButtons();};
+async function openPatientRegistrationEditor(localId,linkedId,trigger){
+  trigger.disabled=true;
+  try{
+    if(sharedWorkspace)await sharedWorkspace.pending;
+    await flushNotifications();
+    if(notificationQueue.length)throw new Error('Aguarde a sincronização antes de editar.');
+    const state=await noticeApi('state');
+    const id=linkedId||state.patients.find(p=>p.id.slice(p.id.indexOf(':')+1)===String(localId))?.id;
+    if(!id)throw new Error('Paciente indisponível.');
+    const original=await noticeApi('shared-patient?patient='+encodeURIComponent(id));
+    if(!original.editVersion)throw new Error('Atualize o servidor para editar este paciente.');
+    const info=original.data.patientInfo||{};
+    const container=document.createElement('div');
+    container.innerHTML=newPatient();
+    const form=container.querySelector('form');
+    form.removeAttribute('data-nc-submit');
+    form.removeAttribute('onsubmit');
+    const dialog=document.createElement('dialog');
+    dialog.id='companionDialog';
+    dialog.setAttribute('aria-labelledby','patientEditTitle');
+    const title=document.createElement('h2');
+    title.id='patientEditTitle';title.textContent='Editar paciente';
+    dialog.append(title,form);
+    for(const [key,value] of Object.entries({name:original.name,dob:info.dob,allergies:info.allergies,medicalInfo:info.medicalInfo})){
+      form.elements[key].value=value||'';
+    }
+    const hint=form.querySelector('.help');
+    if(hint)hint.remove();
+    const message=document.createElement('p');message.setAttribute('role','alert');
+    const cancel=document.createElement('button');
+    cancel.type='button';cancel.className='secondary';cancel.textContent='Cancelar';
+    cancel.onclick=()=>dialog.close();
+    form.append(message,cancel);
+    dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();});
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();event.stopPropagation();
+      if(!form.reportValidity()||!validateFormDates(form))return;
+      const values=new FormData(form);
+      const name=String(values.get('name')).trim();
+      if(!name){message.textContent='Informe o nome.';return;}
+      const dob=String(values.get('dob'));
+      const today=new Date();today.setMinutes(today.getMinutes()-today.getTimezoneOffset());
+      if(dob>today.toISOString().slice(0,10)){message.textContent='A data de nascimento não pode ser futura.';return;}
+      const submit=form.querySelector('[type=submit]');
+      submit.disabled=true;
+      try{
+        let photo=info.photo||'';
+        const file=values.get('photo');
+        if(file?.size){
+          if(file.size>350000||!file.type.startsWith('image/'))throw new Error('Escolha uma foto de até 350 KB.');
+          photo=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Não foi possível ler a foto.'));reader.readAsDataURL(file);});
+        }
+        const patientInfo={...info,dob,allergies:String(values.get('allergies')||''),medicalInfo:String(values.get('medicalInfo')||''),photo};
+        await noticeApi('shared-update',{patient:id,name,editVersion:original.editVersion,data:{...original.data,patientInfo}});
+        if(linkedId){
+          if(sharedWorkspace)await exitSharedWorkspace();
+          activeSharedPatient=id;
+          await refreshSharedPatients();
+          ownedGo('patients');
+        }else{
+          const patient=db.patients.find(p=>String(p.id)===String(localId));
+          Object.assign(patient,patientInfo,{name});
+          db.activePatientId=patient.id;
+          Object.assign(db,db.records[patient.id],patientInfo,{patient:name});
+          db.records[patient.id]=snapshot();
+          localStorage.setItem(KEY,JSON.stringify(db));
+          notificationRevision=(await noticeApi('state')).revision;
+          localStorage.setItem(notificationRevisionKey,String(notificationRevision));
+          go('patients');
+        }
+        dialog.close();toast('Paciente atualizado.');
+      }catch(error){message.textContent=error.message;}
+      finally{submit.disabled=false;}
+    });
+    document.body.append(dialog);dialog.showModal();form.elements.name.focus();
+  }catch(error){toast(error.message);}
+  finally{trigger.disabled=false;}
+}
+if(typeof document!=='undefined')addPatientEditButtons();

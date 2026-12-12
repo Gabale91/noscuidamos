@@ -97,8 +97,10 @@ test('PHP/MySQL: HTTP, upload privado, autorização e revogação', {skip:!proc
   assert.equal((await api('notifications/join-patient',{code},relative)).r.status,200);
   assert.ok((await api('notifications/shared-patients',undefined,relative)).data.patients.some(p=>p.id===patientId));
   const shared=(await api('notifications/shared-patient?patient='+encodeURIComponent(patientId),undefined,relative)).data;
+  const sharedCode=(await api('notifications/patient-code?patient='+encodeURIComponent(patientId),undefined,relative)).data.code;
   const change={patient:patientId,name:'Paciente atualizado pelo familiar',editVersion:shared.editVersion,data:shared.data};
   change.data.meds.push({id:'m-shared',name:'Medicamento fictício',status:'Em uso',start:'2026-12-20'});
+  change.data.patientInfo={dob:'1959-10-22',allergies:'Informação fictícia',medicalInfo:'Cadastro atualizado'};
   change.data.appointments.push(
     {id:'consult-shared',name:'Consulta fictícia',type:'Consulta',status:'Agendado',date:'2026-12-21',time:'09:00'},
     {id:'exam-shared',name:'Exame fictício',type:'Exame',status:'Agendado',date:'2026-12-22',time:'09:00'}
@@ -107,6 +109,10 @@ test('PHP/MySQL: HTTP, upload privado, autorização e revogação', {skip:!proc
   assert.equal((await api('notifications/shared-update',change,relative)).r.status,409);
   const readByOwner=async()=>(await api('notifications/shared-patient?patient='+encodeURIComponent(patientId),undefined,owner)).data;
   const created=await readByOwner();
+  assert.equal(created.id,patientId);
+  assert.equal(created.data.patientInfo.dob,'1959-10-22');
+  assert.equal((await api('notifications/patient-code?patient='+encodeURIComponent(patientId),undefined,relative)).data.code,sharedCode);
+  assert.ok((await api('notifications/shared-patients',undefined,relative)).data.patients.some(p=>p.id===patientId));
   assert.equal(created.name,change.name);
   assert.equal(created.data.meds[0].id,'m-shared');
   assert.equal(created.data.appointments.length,3);
